@@ -2,6 +2,7 @@
 #include <osqp/osqp.h>
 #include <iostream>
 #include <cassert>
+#include <vector>  // 添加这个头文件
 
 bool QPSolver::SolveQP(const Matrix& H, const Vector& f,
                       const Matrix& A_eq, const Vector& b_eq,

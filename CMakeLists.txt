@@ -22,6 +22,15 @@ add_executable(path_optimizer
     src/main.cpp
 )
 
+add_executable(path_optimizer_xy 
+    src/SplineSegment.cpp
+    src/QPSolver.cpp 
+    src/PathOptimizerXY.cpp
+    src/main_xy.cpp
+)
+
+target_link_libraries(path_optimizer_xy osqp::osqp)
+
 # 链接库
 target_link_libraries(path_optimizer osqp::osqp)
 

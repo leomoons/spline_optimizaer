@@ -9,41 +9,37 @@ Matrix PathOptimizer::BuildHessian(const std::vector<double>& segment_lengths) {
     int coeffs_per_segment = spline_order_ + 1;
     int total_coeffs = num_segments_ * coeffs_per_segment;
     
+    // 正确初始化矩阵
     Matrix H(total_coeffs, std::vector<double>(total_coeffs, 0.0));
 
-    // 调整权重 - 增加平滑性权重
-    double w1 = 1.0;  // 一阶导权重
-    double w2 = 10.0;   // 二阶导权重  
-    double w3 = 1.0;   // 三阶导权重
+    // 权重系数
+    double w1 = 1.0, w2 = 1.0, w3 = 1.0;
 
     for (int seg = 0; seg < num_segments_; ++seg) {
         double d = segment_lengths[seg];
         int start_idx = seg * coeffs_per_segment;
 
-        // 为当前段构建Hessian子矩阵
+        // 构建导数积分矩阵
         for (int i = 0; i <= spline_order_; ++i) {
             for (int j = 0; j <= spline_order_; ++j) {
-                double cost = 0.0;
-                
-                // 一阶导成本 ∫(f'(s))² ds
-                if (i >= 1 && j >= 1) {
-                    int exponent = i + j - 1;
-                    cost += w1 * i * j * std::pow(d, exponent) / exponent;
+                if (i >= 1 && j >= 1) {  // 一阶导
+                    double exp = i + j - 1;
+                    if (exp != 0) {
+                        H[start_idx + i][start_idx + j] += w1 * i * j * std::pow(d, exp) / exp;
+                    }
                 }
-                
-                // 二阶导成本 ∫(f''(s))² ds
-                if (i >= 2 && j >= 2) {
-                    int exponent = i + j - 3;
-                    cost += w2 * i * (i-1) * j * (j-1) * std::pow(d, exponent) / exponent;
+                if (i >= 2 && j >= 2) {  // 二阶导
+                    double exp = i + j - 3;
+                    if (exp != 0) {
+                        H[start_idx + i][start_idx + j] += w2 * i * (i-1) * j * (j-1) * std::pow(d, exp) / exp;
+                    }
                 }
-                
-                // 三阶导成本 ∫(f'''(s))² ds
-                if (i >= 3 && j >= 3) {
-                    int exponent = i + j - 5;
-                    cost += w3 * i * (i-1) * (i-2) * j * (j-1) * (j-2) * std::pow(d, exponent) / exponent;
+                if (i >= 3 && j >= 3) {  // 三阶导
+                    double exp = i + j - 5;
+                    if (exp != 0) {
+                        H[start_idx + i][start_idx + j] += w3 * i * (i-1) * (i-2) * j * (j-1) * (j-2) * std::pow(d, exp) / exp;
+                    }
                 }
-                
-                H[start_idx + i][start_idx + j] += cost;
             }
         }
     }
@@ -51,43 +47,41 @@ Matrix PathOptimizer::BuildHessian(const std::vector<double>& segment_lengths) {
     return H;
 }
 
-Matrix PathOptimizer::BuildEqualityConstraint(const State& start, const State& end) {
+Matrix PathOptimizer::BuildEqualityConstraint(const StateSL& start, const StateSL& end) {
     int coeffs_per_segment = spline_order_ + 1;
     int total_coeffs = num_segments_ * coeffs_per_segment;
     
     // 6个等式约束: 起点(3) + 终点(3)
     Matrix A_eq(6, std::vector<double>(total_coeffs, 0.0));
 
-    // 起点约束 (第一段的起点，s=0)
-    double start_s = 0.0;
+    // 起点约束 (第一段)
+    double s0 = 0.0;
     for (int i = 0; i <= spline_order_; ++i) {
-        // 位置约束: f(0) = start.l
-        A_eq[0][i] = std::pow(start_s, i);
-        // 一阶导约束: f'(0) = start.dl
-        if (i >= 1) A_eq[1][i] = i * std::pow(start_s, i-1);
-        // 二阶导约束: f''(0) = start.ddl
-        if (i >= 2) A_eq[2][i] = i * (i-1) * std::pow(start_s, i-2);
+        // 位置约束
+        A_eq[0][i] = std::pow(s0, i);
+        // 一阶导约束
+        if (i >= 1) A_eq[1][i] = i * std::pow(s0, i-1);
+        // 二阶导约束
+        if (i >= 2) A_eq[2][i] = i * (i-1) * std::pow(s0, i-2);
     }
 
-    // 终点约束 (最后一段的终点，不是起点！)
-    // 假设每段长度相等，计算最后一段的终点s值
-    double segment_length = 10.0 / num_segments_;  // 总长10.0
-    double end_s_local = segment_length;  // 最后一段的终点
-    
+    // 终点约束 (最后一段)
+    double segment_length = 10.0 / num_segments_;
+    double end_s_local = segment_length;
     int last_seg_start = (num_segments_ - 1) * coeffs_per_segment;
     for (int i = 0; i <= spline_order_; ++i) {
-        // 位置约束: f(segment_length) = end.l
+        // 位置约束
         A_eq[3][last_seg_start + i] = std::pow(end_s_local, i);
-        // 一阶导约束: f'(segment_length) = end.dl
+        // 一阶导约束
         if (i >= 1) A_eq[4][last_seg_start + i] = i * std::pow(end_s_local, i-1);
-        // 二阶导约束: f''(segment_length) = end.ddl
+        // 二阶导约束
         if (i >= 2) A_eq[5][last_seg_start + i] = i * (i-1) * std::pow(end_s_local, i-2);
     }
 
     return A_eq;
 }
 
-Vector PathOptimizer::BuildEqualityBound(const State& start, const State& end) {
+Vector PathOptimizer::BuildEqualityBound(const StateSL& start, const StateSL& end) {
     Vector b_eq(6, 0.0);
     b_eq[0] = start.l;
     b_eq[1] = start.dl;
@@ -99,14 +93,14 @@ Vector PathOptimizer::BuildEqualityBound(const State& start, const State& end) {
 }
 
 Matrix PathOptimizer::BuildInequalityConstraint(const std::vector<double>& sample_s,
-                                               const std::vector<Boundary>& boundaries) {
+                                               const std::vector<BoundarySL>& boundaries) {
     int coeffs_per_segment = spline_order_ + 1;
     int total_coeffs = num_segments_ * coeffs_per_segment;
     int m = sample_s.size();
     
     if (m == 0) return Matrix();
     
-    double total_length = 10.0;  // 假设总长度
+    double total_length = 10.0;
     double segment_length = total_length / num_segments_;
     
     // 上下边界各m个约束
@@ -139,7 +133,7 @@ Matrix PathOptimizer::BuildInequalityConstraint(const std::vector<double>& sampl
     return A_ineq;
 }
 
-Vector PathOptimizer::BuildInequalityBound(const std::vector<Boundary>& boundaries) {
+Vector PathOptimizer::BuildInequalityBound(const std::vector<BoundarySL>& boundaries) {
     int m = boundaries.size();
     if (m == 0) return Vector();
     
@@ -153,8 +147,58 @@ Vector PathOptimizer::BuildInequalityBound(const std::vector<Boundary>& boundari
     return b_ineq;
 }
 
-bool PathOptimizer::OptimizePath(const State& start, const State& end,
-                                const std::vector<Boundary>& boundaries,
+Matrix PathOptimizer::BuildSmoothnessConstraints(const std::vector<double>& segment_lengths) {
+    int coeffs_per_segment = spline_order_ + 1;
+    int total_coeffs = num_segments_ * coeffs_per_segment;
+    
+    // 每段连接点有3个约束（位置、一阶导、二阶导连续）
+    int num_joints = num_segments_ - 1;
+    int constraints_per_joint = 3;
+    int total_constraints = num_joints * constraints_per_joint;
+    
+    if (total_constraints == 0) return Matrix();
+    
+    Matrix A_smooth(total_constraints, std::vector<double>(total_coeffs, 0.0));
+    
+    for (int joint = 0; joint < num_joints; ++joint) {
+        double joint_s = segment_lengths[joint];  // 前一段的终点s值
+        
+        int constraint_start = joint * constraints_per_joint;
+        int seg1_start = joint * coeffs_per_segment;
+        int seg2_start = (joint + 1) * coeffs_per_segment;
+        
+        // 位置连续: f1(joint_s) = f2(0)
+        for (int i = 0; i <= spline_order_; ++i) {
+            A_smooth[constraint_start][seg1_start + i] = std::pow(joint_s, i);
+            A_smooth[constraint_start][seg2_start + i] = -std::pow(0.0, i);
+        }
+        
+        // 一阶导连续: f1'(joint_s) = f2'(0)
+        for (int i = 0; i <= spline_order_; ++i) {
+            if (i >= 1) {
+                A_smooth[constraint_start + 1][seg1_start + i] = i * std::pow(joint_s, i-1);
+                A_smooth[constraint_start + 1][seg2_start + i] = -i * std::pow(0.0, i-1);
+            }
+        }
+        
+        // 二阶导连续: f1''(joint_s) = f2''(0)
+        for (int i = 0; i <= spline_order_; ++i) {
+            if (i >= 2) {
+                A_smooth[constraint_start + 2][seg1_start + i] = i * (i-1) * std::pow(joint_s, i-2);
+                A_smooth[constraint_start + 2][seg2_start + i] = -i * (i-1) * std::pow(0.0, i-2);
+            }
+        }
+    }
+    
+    return A_smooth;
+}
+
+Vector PathOptimizer::BuildSmoothnessBounds(int num_constraints) {
+    return Vector(num_constraints, 0.0);  // 所有平滑约束都是 = 0
+}
+
+bool PathOptimizer::OptimizePath(const StateSL& start, const StateSL& end,
+                                const std::vector<BoundarySL>& boundaries,
                                 const std::vector<double>& sample_s,
                                 std::vector<SplineSegment>& optimal_segments) {
     
@@ -163,7 +207,7 @@ bool PathOptimizer::OptimizePath(const State& start, const State& end,
 
     // 构建QP问题
     Matrix H = BuildHessian(segment_lengths);
-    Vector f(H.size(), 0.0);
+    Vector f(H.size(), 0.0);  // 线性项为0
     
     // 基础等式约束（起点+终点）
     Matrix A_eq_base = BuildEqualityConstraint(start, end);
@@ -199,7 +243,7 @@ bool PathOptimizer::OptimizePath(const State& start, const State& end,
     Matrix A_ineq = BuildInequalityConstraint(sample_s, boundaries);
     Vector b_ineq = BuildInequalityBound(boundaries);
     
-    // 变量边界
+    // 变量边界 (无限制)
     Vector lb(H.size(), -1e10);
     Vector ub(H.size(), 1e10);
 
@@ -207,6 +251,7 @@ bool PathOptimizer::OptimizePath(const State& start, const State& end,
     std::cout << "Variables: " << H.size() << std::endl;
     std::cout << "Equality constraints: " << A_eq.size() << std::endl;
     std::cout << "Inequality constraints: " << A_ineq.size() << std::endl;
+    std::cout << "Smoothness constraints: " << A_smooth.size() << std::endl;
 
     // 求解
     Vector solution;
@@ -229,68 +274,20 @@ bool PathOptimizer::OptimizePath(const State& start, const State& end,
         }
         
         std::cout << "Optimization successful! Found " << optimal_segments.size() << " segments." << std::endl;
+        
+        // 验证段间连续性
+        std::cout << "\nSegment continuity check:" << std::endl;
+        for (int i = 0; i < num_segments_ - 1; ++i) {
+            double seg_end_s = segment_lengths[i];
+            double l1 = optimal_segments[i].Eval(seg_end_s);
+            double l2 = optimal_segments[i+1].Eval(0.0);
+            
+            std::cout << "Segment " << i << " to " << i+1 << ": "
+                      << "l diff = " << std::abs(l1 - l2) << std::endl;
+        }
     } else {
         std::cout << "Optimization failed!" << std::endl;
     }
 
     return success;
-}
-
-Matrix PathOptimizer::BuildSmoothnessConstraints(const std::vector<double>& segment_lengths) {
-    int coeffs_per_segment = spline_order_ + 1;
-    int total_coeffs = num_segments_ * coeffs_per_segment;
-    
-    // 每段连接点有4个约束（位置、一阶导、二阶导、三阶导连续）
-    // 有 (num_segments_-1) 个连接点
-    int num_joints = num_segments_ - 1;
-    int constraints_per_joint = 4;
-    int total_constraints = num_joints * constraints_per_joint;
-    
-    if (total_constraints == 0) return Matrix();
-    
-    Matrix A_smooth(total_constraints, std::vector<double>(total_coeffs, 0.0));
-    
-    for (int joint = 0; joint < num_joints; ++joint) {
-        double joint_s = segment_lengths[joint];  // 前一段的终点s值
-        
-        int constraint_start = joint * constraints_per_joint;
-        int seg1_start = joint * coeffs_per_segment;
-        int seg2_start = (joint + 1) * coeffs_per_segment;
-        
-        // 位置连续: f1(joint_s) = f2(0)
-        for (int i = 0; i <= spline_order_; ++i) {
-            A_smooth[constraint_start][seg1_start + i] = std::pow(joint_s, i);
-            A_smooth[constraint_start][seg2_start + i] = -std::pow(0.0, i);
-        }
-        
-        // 一阶导连续: f1'(joint_s) = f2'(0)
-        for (int i = 0; i <= spline_order_; ++i) {
-            if (i >= 1) {
-                A_smooth[constraint_start + 1][seg1_start + i] = i * std::pow(joint_s, i-1);
-                A_smooth[constraint_start + 1][seg2_start + i] = -i * std::pow(0.0, i-1);
-            }
-        }
-        
-        // 二阶导连续: f1''(joint_s) = f2''(0)
-        for (int i = 0; i <= spline_order_; ++i) {
-            if (i >= 2) {
-                A_smooth[constraint_start + 2][seg1_start + i] = i * (i-1) * std::pow(joint_s, i-2);
-                A_smooth[constraint_start + 2][seg2_start + i] = -i * (i-1) * std::pow(0.0, i-2);
-            }
-        }
-        
-        // 三阶导连续: f1'''(joint_s) = f2'''(0)
-        for (int i = 0; i <= spline_order_; ++i) {
-            if (i >= 3) {
-                A_smooth[constraint_start + 3][seg1_start + i] = i * (i-1) * (i-2) * std::pow(joint_s, i-3);
-                A_smooth[constraint_start + 3][seg2_start + i] = -i * (i-1) * (i-2) * std::pow(0.0, i-3);
-            }
-        }
-    }
-    
-    return A_smooth;
-}
-
-Vector PathOptimizer::BuildSmoothnessBounds(int num_constraints) {
-    return Vector(num_constraints, 0.0);  // 所有平滑约束都是 = 0
 }
