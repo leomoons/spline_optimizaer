@@ -22,4 +22,6 @@ private:
     Matrix BuildInequalityConstraint(const std::vector<double>& sample_s,
                                      const std::vector<Boundary>& boundaries);
     Vector BuildInequalityBound(const std::vector<Boundary>& boundaries);
+    Matrix BuildSmoothnessConstraints(const std::vector<double>& segment_lengths);
+    Vector BuildSmoothnessBounds(int num_constraints);
 };
